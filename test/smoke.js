@@ -72,6 +72,39 @@ const app = require('../server');
   { const t = await (await req(repUrl)).text(); assert.match(t, /Edited narrative/); assert.match(t, /tag good">Approved/); } ok('report edit + approve');
   assert.match(await (await req(repUrl + '/download')).text(), /Edited narrative/); ok('report download');
 
+  // Change item: an untagged upload gets tagged by IQAC and starts counting
+  const fd2 = new FormData();
+  fd2.append('file', new Blob([Buffer.from('%PDF-1.4 x')], { type: 'application/pdf' }), 'scan001.pdf');
+  fd2.append('text', 'misc scan'); fd2.append('item', '');
+  assert.match(await (await req('/app/upload', { method: 'POST', body: fd2 })).text(), /not tagged yet/); ok('untagged upload');
+  const rv = await (await req('/app/review')).text();
+  const untaggedId = rv.match(/<b>misc scan<\/b>[\s\S]*?\/app\/evidence\/(\d+)\/retag/)[1];
+  r = await req(`/app/evidence/${untaggedId}/retag`, form({ item: 'green_audit', back: '/app/attr/10' }));
+  assert.equal(r.headers.get('location'), '/app/attr/10');
+  assert.match(await (await req('/app/attr/10')).text(), /misc scan/); ok('change item');
+  r = await req(`/app/evidence/${untaggedId}/retag`, form({ item: 'green_audit', back: 'https://evil.example' }));
+  assert.equal(r.headers.get('location'), '/app/review'); ok('change item: safe redirect');
+
+  // Faculty: duplicate across colleges is refused with a message; remove frees the number
+  const myCookie = cookie;
+  cookie = '';
+  await req('/signup', form({ college: 'Other College', name: 'X', email: 'other@example.com', password: 'secret123' }));
+  r = await req('/app/faculty', form({ name: 'Dr Priya', phone: '9000011111', dept: 'Physics' }));
+  assert.equal(r.headers.get('location'), '/app/faculty?m=taken');
+  assert.match(await (await req('/app/faculty?m=taken')).text(), /already registered/); ok('number taken by another college');
+  const otherCookie = cookie;
+  cookie = myCookie;
+  const facId = (await (await req('/app/faculty')).text()).match(/\/app\/faculty\/(\d+)\/delete/)[1];
+  cookie = otherCookie;
+  await req(`/app/faculty/${facId}/delete`, { method: 'POST' });
+  cookie = myCookie;
+  assert.match(await (await req('/app/faculty')).text(), /9000011111/); ok('other college cannot remove my faculty');
+  await req(`/app/faculty/${facId}/delete`, { method: 'POST' });
+  assert.doesNotMatch(await (await req('/app/faculty')).text(), /9000011111/); ok('remove faculty');
+  cookie = otherCookie;
+  r = await req('/app/faculty', form({ name: 'Dr Priya', phone: '9000011111', dept: 'Physics' }));
+  assert.equal(r.headers.get('location'), '/app/faculty?m=added'); ok('freed number can join another college');
+
   srv.close();
   console.log('ALL PASSED');
 })().catch(e => { console.error(e); process.exit(1); });

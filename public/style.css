@@ -34,4 +34,5 @@ input[type=radio]{min-height:auto}input[type=file]{padding:10px}
 .pill{display:inline-flex;flex-direction:row;align-items:center;gap:6px;margin:10px 16px 0 0;font-weight:500}
 .t{width:100%;border-collapse:collapse;font-size:14px}.t td,.t th{padding:10px 8px;border-top:1px solid #EEF1F4;text-align:left}.w40{width:40%}
 .list{list-style:none;margin:8px 0;padding:0}.ev{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid #EEF1F4;flex-wrap:wrap}
+.retag{margin-top:6px;align-items:flex-end}.retag select{min-height:36px;max-width:280px;font-size:13px}.retag label{font-weight:500}
 .err{color:#B91C1C;font-weight:600}.ok{color:#0B5A53;font-weight:600}

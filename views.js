@@ -73,16 +73,25 @@ function dashboard(college, r, pending) {
 <div class="grid2">${cards}</div>`;
 }
 
-function evidenceRow(e, withActions) {
+// Dropdown of all 40 checklist items, grouped by attribute
+const itemOptions = (selected) => ATTRIBUTES.map(a => `<optgroup label="${a.no}. ${esc(a.name)}">${a.items.map(i => `<option value="${i.key}" ${i.key === selected ? 'selected' : ''}>${esc(i.label)}</option>`).join('')}</optgroup>`).join('');
+
+// Lets IQAC fix the AI's choice (or tag an untagged file) without re-uploading
+const retagForm = (e, back) => `<form method="post" action="/app/evidence/${e.id}/retag" class="row wrapgap retag">
+<input type="hidden" name="back" value="${esc(back)}">
+<label class="small">Checklist item<select name="item" aria-label="Checklist item for ${esc(e.title)}"><option value="">Choose…</option>${itemOptions(e.item_key)}</select></label>
+<button class="btn small ghost">Change item</button></form>`;
+
+function evidenceRow(e, withActions, back) {
   const file = e.stored_name ? `<a href="/app/file/${e.id}">open</a>` : '';
   const actions = withActions ? `<form method="post" action="/app/evidence/${e.id}/approve" class="inline"><button class="btn small">Approve</button></form>
 <form method="post" action="/app/evidence/${e.id}/reject" class="inline"><button class="btn small ghost">Reject</button></form>` : `<span class="tag ${e.status === 'approved' ? 'good' : e.status === 'rejected' ? 'low' : 'mid'}">${esc(e.status)}</span>`;
-  return `<li class="ev"><div><b>${esc(e.title)}</b><div class="muted small">${esc(e.itemLabel || 'Not tagged yet')} · ${esc(e.source)}${e.submitted_by ? ' · ' + esc(e.submitted_by) : ''}${e.ai_tagged ? ' · AI-tagged' : ''} ${file}</div></div><div class="row">${actions}</div></li>`;
+  return `<li class="ev"><div><b>${esc(e.title)}</b><div class="muted small">${esc(e.itemLabel || 'Not tagged yet')} · ${esc(e.source)}${e.submitted_by ? ' · ' + esc(e.submitted_by) : ''}${e.ai_tagged ? ' · AI-tagged' : ''} ${file}</div>${retagForm(e, back || '/app/review')}</div><div class="row">${actions}</div></li>`;
 }
 
 function attrPage(a, evidenceByItem) {
   const items = a.items.map(i => {
-    const list = (evidenceByItem[i.key] || []).map(e => evidenceRow(e, false)).join('');
+    const list = (evidenceByItem[i.key] || []).map(e => evidenceRow(e, false, `/app/attr/${a.no}`)).join('');
     return `<div class="card"><div class="row"><h3>${esc(i.label)}</h3><span class="tag ${i.approved ? 'good' : i.covered ? 'mid' : 'low'}">${i.approved ? 'Approved' : i.covered ? 'Submitted' : 'Missing'}</span></div>
 <ul class="list">${list || '<li class="muted small">No evidence yet.</li>'}</ul>
 <a class="small" href="/app/upload?item=${i.key}">Add evidence</a></div>`;
@@ -105,14 +114,16 @@ function reviewPage(items) {
 <div class="card"><ul class="list">${items.map(e => evidenceRow(e, true)).join('') || '<li class="muted">Nothing to review.</li>'}</ul></div>`;
 }
 
-function facultyPage(list, waNumber) {
-  return `<h1>Faculty on WhatsApp</h1>
+function facultyPage(list, waNumber, msg) {
+  return `<h1>Faculty on WhatsApp</h1>${msg ? `<p class="${msg.ok ? 'ok' : 'err'}">${esc(msg.text)}</p>` : ''}
 <div class="card stack"><p>Registered faculty send certificates, event photos or reports${waNumber ? ` to <b>${esc(waNumber)}</b>` : ' to your IQAC One WhatsApp number'}. Each file is tagged and placed in your review queue.</p>
 <form method="post" action="/app/faculty" class="row wrapgap">
 <label>Name<input name="name" required maxlength="100"></label><label>WhatsApp number<input name="phone" required maxlength="20" inputmode="tel"></label><label>Department<input name="dept" maxlength="80"></label>
 <button class="btn">Add</button></form></div>
-<div class="card"><table class="t"><thead><tr><th>Name</th><th>Number</th><th>Department</th></tr></thead><tbody>
-${list.map(f => `<tr><td>${esc(f.name)}</td><td>${esc(f.phone)}</td><td>${esc(f.dept || '')}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">No faculty added yet.</td></tr>'}</tbody></table></div>`;
+<div class="card"><table class="t"><thead><tr><th>Name</th><th>Number</th><th>Department</th><th></th></tr></thead><tbody>
+${list.map(f => `<tr><td>${esc(f.name)}</td><td>${esc(f.phone)}</td><td>${esc(f.dept || '')}</td>
+<td><form method="post" action="/app/faculty/${f.id}/delete" class="inline"><button class="btn small ghost" aria-label="Remove ${esc(f.name)}">Remove</button></form></td></tr>`).join('') || '<tr><td colspan="4" class="muted">No faculty added yet.</td></tr>'}</tbody></table>
+<p class="muted small">Removing a number stops new WhatsApp evidence from it. Files already sent stay in your vault.</p></div>`;
 }
 
 function reportsPage(list, kinds, aiOn) {

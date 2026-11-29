@@ -93,6 +93,14 @@ app.get('/app/review', auth, (req, res) => {
   const items = db.prepare("SELECT * FROM evidence WHERE college_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 200").all(req.college.id).map(withLabel);
   page(res, 'Review', v.reviewPage(items), req.user);
 });
+// IQAC changes an item's checklist tag (fixes the AI, or tags an untagged file)
+app.post('/app/evidence/:id/retag', auth, (req, res) => {
+  const item = ITEM_INDEX[req.body.item];
+  if (item) db.prepare("UPDATE evidence SET item_key = ?, attribute_no = ?, ai_tagged = 0, ai_note = 'changed by IQAC' WHERE id = ? AND college_id = ?")
+    .run(req.body.item, item.attribute, Number(req.params.id), req.college.id);
+  const back = String(req.body.back || '');
+  res.redirect(/^\/app\/(review|attr\/\d{1,2})$/.test(back) ? back : '/app/review');
+});
 app.post('/app/evidence/:id/:action', auth, (req, res) => {
   const status = { approve: 'approved', reject: 'rejected' }[req.params.action];
   if (status) db.prepare('UPDATE evidence SET status = ? WHERE id = ? AND college_id = ?').run(status, Number(req.params.id), req.college.id);
@@ -107,15 +115,24 @@ app.get('/app/file/:id', auth, (req, res) => {
 });
 app.get('/app/faculty', auth, (req, res) => {
   const list = db.prepare('SELECT * FROM faculty WHERE college_id = ? ORDER BY name').all(req.college.id);
-  page(res, 'Faculty', v.facultyPage(list, process.env.WHATSAPP_DISPLAY_NUMBER), req.user);
+  const msgs = {
+    added: { ok: true, text: 'Faculty added. They can now send evidence on WhatsApp.' },
+    removed: { ok: true, text: 'Number removed. Files it already sent stay in your vault.' },
+    taken: { ok: false, text: 'That number is already registered, here or with another college. Ask them to use a different number, or have it removed there first.' },
+    invalid: { ok: false, text: 'Enter a name and a 10-digit mobile number.' }
+  };
+  page(res, 'Faculty', v.facultyPage(list, process.env.WHATSAPP_DISPLAY_NUMBER, msgs[req.query.m]), req.user);
 });
 app.post('/app/faculty', auth, (req, res) => {
   const phone = core.normPhone(req.body.phone);
-  if (req.body.name && phone.length === 10) {
-    try { db.prepare('INSERT INTO faculty (college_id, name, phone, dept) VALUES (?,?,?,?)').run(req.college.id, String(req.body.name).slice(0, 100), phone, String(req.body.dept || '').slice(0, 80)); }
-    catch { /* number already registered */ }
-  }
-  res.redirect('/app/faculty');
+  if (!req.body.name || phone.length !== 10) return res.redirect('/app/faculty?m=invalid');
+  if (db.prepare('SELECT 1 FROM faculty WHERE phone = ?').get(phone)) return res.redirect('/app/faculty?m=taken');
+  db.prepare('INSERT INTO faculty (college_id, name, phone, dept) VALUES (?,?,?,?)').run(req.college.id, String(req.body.name).slice(0, 100), phone, String(req.body.dept || '').slice(0, 80));
+  res.redirect('/app/faculty?m=added');
+});
+app.post('/app/faculty/:id/delete', auth, (req, res) => {
+  db.prepare('DELETE FROM faculty WHERE id = ? AND college_id = ?').run(Number(req.params.id), req.college.id);
+  res.redirect('/app/faculty?m=removed');
 });
 app.get('/app/export.csv', auth, (req, res) => {
   const rows = db.prepare('SELECT * FROM evidence WHERE college_id = ? ORDER BY attribute_no, item_key, created_at').all(req.college.id);
