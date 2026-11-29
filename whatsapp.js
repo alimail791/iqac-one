@@ -68,6 +68,12 @@ function mount(app, express) {
     } catch (e) { console.error('Webhook error:', e.message); }
   });
 
+  // For the existing WA-bot: is this sender a registered faculty member? (decides whether to forward photos)
+  app.get('/api/is-faculty', (req, res) => {
+    if (!process.env.INTAKE_API_KEY || req.get('x-api-key') !== process.env.INTAKE_API_KEY) return res.status(401).json({ error: 'bad api key' });
+    res.json({ faculty: !!findFaculty(req.query.phone) });
+  });
+
   // For the existing WA-bot: forward { phone, text, media_base64, mime, filename } here.
   app.post('/api/intake', express.json({ limit: '25mb' }), async (req, res) => {
     if (!process.env.INTAKE_API_KEY || req.get('x-api-key') !== process.env.INTAKE_API_KEY) return res.status(401).json({ error: 'bad api key' });

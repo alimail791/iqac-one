@@ -12,6 +12,8 @@ NAAC / NBA / NIRF / ISO accreditation workspace for colleges. A ClassCoach produ
   - forwarding from the existing WA-bot: `POST /api/intake`
 - **Review queue**: IQAC approves or rejects each item. Rejected items stop counting toward readiness
 - **Export**: an evidence index as CSV (`/app/export.csv`)
+- **AI report writer** (`/app/reports`): Claude Sonnet drafts attribute narratives (SSR style), an AQAR summary, or a gap report with a 90-day plan. Facts come only from your evidence, every claim cites its file ([E12]), and gaps show as [MISSING]. Drafts can be edited, approved and downloaded. Without an API key it gives a structured outline instead. Model: `AI_WRITE_MODEL` (default `claude-sonnet-5-5`)
+- **WA-bot faculty check**: `GET /api/is-faculty?phone=` (header `x-api-key`), so WA-bot forwards only registered faculty's photos and files
 
 NAAC metrics live in `framework.js`. Edit that file when NAAC changes a rule.
 

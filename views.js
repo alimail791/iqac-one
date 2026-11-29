@@ -6,7 +6,7 @@ const bar = (p) => `<div class="bar"><span class="${tone(p)}" style="width:${Num
 
 function layout(title, body, user) {
   const nav = user
-    ? `<a href="/app">Dashboard</a><a href="/app/review">Review</a><a href="/app/faculty">Faculty</a><a href="/app/export.csv">Export</a><form method="post" action="/logout" class="inline"><button class="link">Log out</button></form>`
+    ? `<a href="/app">Dashboard</a><a href="/app/review">Review</a><a href="/app/reports">AI reports</a><a href="/app/faculty">Faculty</a><a href="/app/export.csv">Export</a><form method="post" action="/logout" class="inline"><button class="link">Log out</button></form>`
     : `<a href="/check">Free readiness check</a><a href="/login">Log in</a><a class="btn small" href="/signup">Start free</a>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)} · IQAC One</title><link rel="stylesheet" href="/style.css"></head><body>
@@ -115,4 +115,27 @@ function facultyPage(list, waNumber) {
 ${list.map(f => `<tr><td>${esc(f.name)}</td><td>${esc(f.phone)}</td><td>${esc(f.dept || '')}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">No faculty added yet.</td></tr>'}</tbody></table></div>`;
 }
 
-module.exports = { esc, layout, home, checkForm, checkResult, authForm, dashboard, attrPage, uploadPage, reviewPage, facultyPage };
+function reportsPage(list, kinds, aiOn) {
+  const attrOpts = ATTRIBUTES.map(a => `<option value="${a.no}">${a.no}. ${esc(a.name)}</option>`).join('');
+  const kindOpts = Object.entries(kinds).map(([k, label]) => `<option value="${k}">${esc(label)}</option>`).join('');
+  const rows = list.map(r => `<li class="ev"><div><a href="/app/reports/${r.id}"><b>${esc(r.title)}</b></a><div class="muted small">${esc(r.created_at)} · ${r.model ? 'AI: ' + esc(r.model) : 'outline'}</div></div>
+<span class="tag ${r.status === 'approved' ? 'good' : 'mid'}">${r.status === 'approved' ? 'Approved' : 'AI draft'}</span></li>`).join('');
+  return `<h1>AI report writer</h1>
+<p class="muted">Drafts are written only from your evidence. Every claim cites its file, e.g. [E12], and missing items show as [MISSING]. ${aiOn ? '' : '<b>AI is off:</b> add ANTHROPIC_API_KEY to get written drafts; until then you get a structured outline.'}</p>
+<div class="card"><form method="post" action="/app/reports" class="row wrapgap">
+<label>Document<select name="kind">${kindOpts}</select></label>
+<label>Attribute (for narratives)<select name="attribute">${attrOpts}</select></label>
+<button class="btn">Write draft</button></form><p class="muted small">Takes up to a minute.</p></div>
+<div class="card"><ul class="list">${rows || '<li class="muted">No drafts yet.</li>'}</ul></div>`;
+}
+
+function reportPage(r) {
+  return `<p><a href="/app/reports">← Reports</a></p>
+<div class="row wrapgap"><h1>${esc(r.title)}</h1><span class="tag ${r.status === 'approved' ? 'good' : 'mid'}">${r.status === 'approved' ? 'Approved' : 'AI draft — check before use'}</span></div>
+<form method="post" action="/app/reports/${r.id}" class="stack">
+<textarea name="content" rows="28" style="width:100%;padding:14px;border:1px solid #CBD3DD;border-radius:10px;font:15px/1.6 Inter,system-ui,sans-serif">${esc(r.content)}</textarea>
+<div class="row wrapgap"><button class="btn ghost" name="action" value="save">Save edits</button><button class="btn" name="action" value="approve">Approve</button>
+<a class="btn ghost" href="/app/reports/${r.id}/download">Download .txt</a></div></form>`;
+}
+
+module.exports = { reportsPage, reportPage, esc, layout, home, checkForm, checkResult, authForm, dashboard, attrPage, uploadPage, reviewPage, facultyPage };

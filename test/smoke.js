@@ -57,6 +57,21 @@ const app = require('../server');
   assert.match(csv, /Faculty Resources/); ok('export csv');
   assert.equal(await (await fetch(base + '/webhook/whatsapp?hub.mode=subscribe&hub.verify_token=verify-me&hub.challenge=42')).text(), '42'); ok('webhook verify');
 
+  const isFac = await (await fetch(base + '/api/is-faculty?phone=919000011111', { headers: { 'x-api-key': 'test-key' } })).json();
+  assert.equal(isFac.faculty, true);
+  const notFac = await (await fetch(base + '/api/is-faculty?phone=918888800000', { headers: { 'x-api-key': 'test-key' } })).json();
+  assert.equal(notFac.faculty, false); ok('is-faculty check');
+
+  r = await req('/app/reports', form({ kind: 'attribute', attribute: '2' }));
+  assert.equal(r.status, 302);
+  const repUrl = r.headers.get('location');
+  const rep = await (await req(repUrl)).text();
+  assert.match(rep, /Faculty Resources/);
+  assert.match(rep, /\[E\d+\]/); ok('report draft cites evidence');
+  await req(repUrl, form({ content: 'Edited narrative [E1]', action: 'approve' }));
+  { const t = await (await req(repUrl)).text(); assert.match(t, /Edited narrative/); assert.match(t, /tag good">Approved/); } ok('report edit + approve');
+  assert.match(await (await req(repUrl + '/download')).text(), /Edited narrative/); ok('report download');
+
   srv.close();
   console.log('ALL PASSED');
 })().catch(e => { console.error(e); process.exit(1); });

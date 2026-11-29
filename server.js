@@ -8,6 +8,7 @@ const { ATTRIBUTES, ITEM_INDEX } = require('./framework');
 const core = require('./core');
 const v = require('./views');
 const whatsapp = require('./whatsapp');
+const reports = require('./reports');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -125,6 +126,37 @@ app.get('/app/export.csv', auth, (req, res) => {
     lines.push([it ? `${it.attribute}. ${it.attributeName}` : 'Untagged', it ? it.label : '', e.title, e.status, e.source, e.submitted_by, e.created_at].map(q).join(','));
   }
   res.type('text/csv').attachment('iqac-one-evidence-index.csv').send(lines.join('\n'));
+});
+
+// ---------- AI report writer ----------
+app.get('/app/reports', auth, (req, res) => {
+  const list = db.prepare('SELECT id, title, status, model, created_at FROM reports WHERE college_id = ? ORDER BY id DESC LIMIT 100').all(req.college.id);
+  page(res, 'AI reports', v.reportsPage(list, reports.KINDS, reports.aiEnabled()), req.user);
+});
+app.post('/app/reports', auth, async (req, res, next) => {
+  try {
+    const kind = String(req.body.kind || '');
+    const id = await reports.generate(req.college, kind, kind === 'attribute' ? Number(req.body.attribute) : null);
+    res.redirect(`/app/reports/${id}`);
+  } catch (e) { next(e); }
+});
+const ownReport = (req) => db.prepare('SELECT * FROM reports WHERE id = ? AND college_id = ?').get(Number(req.params.id), req.college.id);
+app.get('/app/reports/:id', auth, (req, res) => {
+  const r = ownReport(req);
+  if (!r) return res.redirect('/app/reports');
+  page(res, r.title, v.reportPage(r), req.user);
+});
+app.post('/app/reports/:id', auth, (req, res) => {
+  const r = ownReport(req);
+  if (!r) return res.redirect('/app/reports');
+  const status = req.body.action === 'approve' ? 'approved' : 'ai_draft';
+  db.prepare("UPDATE reports SET content = ?, status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(String(req.body.content || '').slice(0, 200000), status, r.id);
+  res.redirect(`/app/reports/${r.id}`);
+});
+app.get('/app/reports/:id/download', auth, (req, res) => {
+  const r = ownReport(req);
+  if (!r) return res.sendStatus(404);
+  res.type('text/plain').attachment(`${r.title.replace(/[^a-z0-9]+/gi, '-').slice(0, 60)}.txt`).send(r.content);
 });
 
 app.use((err, req, res, next) => {
