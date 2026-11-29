@@ -15,7 +15,15 @@ NAAC / NBA / NIRF / ISO accreditation workspace for colleges. A ClassCoach produ
 - **AI report writer** (`/app/reports`): Claude Sonnet drafts attribute narratives (SSR style), an AQAR summary, or a gap report with a 90-day plan. Facts come only from your evidence, every claim cites its file ([E12]), and gaps show as [MISSING]. Drafts can be edited, approved and downloaded. Without an API key it gives a structured outline instead. Model: `AI_WRITE_MODEL` (default `claude-sonnet-5-5`)
 - **WA-bot faculty check**: `GET /api/is-faculty?phone=` (header `x-api-key`), so WA-bot forwards only registered faculty's photos and files
 
-NAAC metrics live in `framework.js`. Edit that file when NAAC changes a rule.
+### NBA, NIRF, ISO (v0.2)
+
+- **Four frameworks, 107 checklist items** in `framework.js`: NAAC Binary (10 attributes), NBA SAR (10 criteria), NIRF (5 parameters), ISO 21001 (clauses 4–10). Dashboards: `/app`, `/app/f/nba`, `/app/f/nirf`, `/app/f/iso`
+- **Enter once, use everywhere**: `CROSSWALK` in `framework.js` links equivalent items. A NAAC FDP certificate also counts for NBA Criterion 5 and ISO Clause 7, and the WhatsApp reply says so
+- **NBA CO-PO attainment** (`/app/nba/courses`): CO-PO/PSO mapping grid, pasted marks (with optional MAX row), CO levels 3/2/1 at ≥70/60/50% of students reaching the target marks, PO = Σ(mapping × level) ÷ Σ mapping, and a PO summary per programme. Each calculation is recorded as NBA Criterion 3 evidence. Change `LEVELS` in `nba.js` if your college uses other thresholds
+- **NIRF data sheet** (`/app/nirf/data`): yearly key numbers and the ratios behind TLR, RP, GO and OI (student-faculty ratio, PhD %, placement + higher studies %, diversity). These are guides, not an official score
+- **AI reports** for any section of any framework (NBA SAR criteria include PO attainment; NIRF drafts use the data sheet), plus a gap plan per framework
+
+Checklists and crosswalk live in `framework.js`. Edit that file when NAAC, NBA, NIRF or ISO change a rule.
 
 ## Run locally
 

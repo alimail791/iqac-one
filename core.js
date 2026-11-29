@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { db, UPLOAD_DIR } = require('./db');
-const { ATTRIBUTES, ITEM_INDEX, QUESTIONS } = require('./framework');
+const { ATTRIBUTES, FRAMEWORKS, LINKED, ITEM_INDEX, QUESTIONS } = require('./framework');
 const { tagEvidence } = require('./ai');
 
 // ---------- passwords ----------
@@ -37,21 +37,28 @@ async function saveEvidence(collegeId, { buffer, mime, originalName, text, sourc
   }
   const item = tag.item_key ? ITEM_INDEX[tag.item_key] : null;
   const title = (tag.title || text || originalName || 'Untitled evidence').toString().slice(0, 160);
-  const r = db.prepare(`INSERT INTO evidence (college_id, item_key, attribute_no, title, original_name, stored_name, mime, source, submitted_by, ai_tagged, ai_note)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(collegeId, tag.item_key, item ? item.attribute : null, title,
+  const r = db.prepare(`INSERT INTO evidence (college_id, item_key, framework, attribute_no, title, original_name, stored_name, mime, source, submitted_by, ai_tagged, ai_note)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(collegeId, tag.item_key, item ? item.framework : null, item ? item.attribute : null, title,
     originalName || null, storedName, mime || null, source || 'upload', submittedBy || null, tag.ai ? 1 : 0, tag.note || null);
   return { id: Number(r.lastInsertRowid), item, title, ai: tag.ai };
 }
 
-// ---------- readiness (an item counts once it has at least one non-rejected file) ----------
-function readiness(collegeId) {
-  const rows = db.prepare(`SELECT item_key, status, COUNT(*) n FROM evidence WHERE college_id = ? AND item_key IS NOT NULL GROUP BY item_key, status`).all(collegeId);
+// ---------- readiness (an item counts once it, or a linked item in another framework, has a non-rejected file) ----------
+const VERDICT = {
+  naac: (weak) => weak === 0 ? 'Likely ready to apply for NAAC Basic (Binary) Accreditation' : `Not ready yet: ${weak} attribute${weak > 1 ? 's' : ''} below 50%`,
+  nba: (weak) => weak === 0 ? 'SAR evidence in place for every criterion' : `${weak} criteri${weak > 1 ? 'a' : 'on'} below 50% evidence`,
+  nirf: (weak) => weak === 0 ? 'NIRF data evidence in place for all parameters' : `${weak} parameter${weak > 1 ? 's' : ''} below 50% evidence`,
+  iso: (weak) => weak === 0 ? 'Evidence in place for every clause: ready for internal audit' : `${weak} clause${weak > 1 ? 's' : ''} below 50% evidence`
+};
+function readiness(collegeId, fwId = 'naac') {
+  const fw = FRAMEWORKS[fwId];
+  const rows = db.prepare(`SELECT item_key, status FROM evidence WHERE college_id = ? AND item_key IS NOT NULL AND status != 'rejected' GROUP BY item_key, status`).all(collegeId);
   const covered = {}, approved = {};
-  for (const r of rows) {
-    if (r.status !== 'rejected') covered[r.item_key] = true;
-    if (r.status === 'approved') approved[r.item_key] = true;
+  for (const r of rows) for (const k of LINKED[r.item_key] || []) {
+    covered[k] = true;
+    if (r.status === 'approved') approved[k] = true;
   }
-  const attrs = ATTRIBUTES.map(a => {
+  const attrs = fw.sections.map(a => {
     const done = a.items.filter(i => covered[i.key]).length;
     const ok = a.items.filter(i => approved[i.key]).length;
     const pct = Math.round((done / a.items.length) * 100);
@@ -61,9 +68,20 @@ function readiness(collegeId) {
   const overall = Math.round(attrs.reduce((s, a) => s + a.pct, 0) / attrs.length);
   const weak = attrs.filter(a => a.pct < 50);
   const missing = attrs.reduce((s, a) => s + (a.total - a.done), 0);
-  const verdict = weak.length === 0 ? 'Likely ready to apply for NAAC Basic (Binary) Accreditation'
-    : `Not ready yet: ${weak.length} attribute${weak.length > 1 ? 's' : ''} below 50%`;
-  return { attrs, overall, weak, missing, verdict, ready: weak.length === 0 };
+  return { fw, attrs, overall, weak, missing, verdict: VERDICT[fwId](weak.length), ready: weak.length === 0 };
+}
+
+// Files shown under an item: those tagged to it or to any linked item
+function evidenceForSection(collegeId, fwId, sectionNo) {
+  const sec = FRAMEWORKS[fwId].sections.find(s => s.no === sectionNo);
+  if (!sec) return {};
+  const keys = new Set(); const owner = {};
+  for (const it of sec.items) for (const k of LINKED[it.key]) { keys.add(k); (owner[k] ||= []).push(it.key); }
+  const list = [...keys];
+  const rows = db.prepare(`SELECT * FROM evidence WHERE college_id = ? AND item_key IN (${list.map(() => '?').join(',')}) ORDER BY created_at DESC`).all(collegeId, ...list);
+  const byItem = {};
+  for (const e of rows) for (const k of owner[e.item_key]) (byItem[k] ||= []).push(e);
+  return byItem;
 }
 
 // ---------- free readiness check scoring ----------
@@ -79,4 +97,4 @@ function scoreCheck(answers) {
   return { attrs, score, gaps };
 }
 
-module.exports = { hashPassword, checkPassword, normPhone, saveEvidence, readiness, scoreCheck };
+module.exports = { hashPassword, checkPassword, normPhone, saveEvidence, readiness, evidenceForSection, scoreCheck };

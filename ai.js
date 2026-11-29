@@ -1,6 +1,6 @@
 // AI tagging: decide which NAAC checklist item a file or message belongs to.
 // Uses Claude Haiku when ANTHROPIC_API_KEY is set, otherwise a keyword fallback.
-const { ATTRIBUTES, ITEM_INDEX } = require('./framework');
+const { FRAMEWORKS, ITEM_INDEX } = require('./framework');
 
 const MODEL = process.env.AI_TAG_MODEL || 'claude-haiku-5-5';
 let client = null;
@@ -40,20 +40,37 @@ const KEYWORDS = {
   labs: ['lab', 'laboratory', 'equipment', 'stock register'],
   classrooms: ['classroom', 'smart board', 'projector', 'ict'],
   policies: ['anti-ragging', 'grievance', 'icc', 'policy', 'posh'],
-  awards_fac: ['best teacher', 'award', 'recognition']
+  awards_fac: ['best teacher', 'award', 'recognition'],
+  nba_co_po: ['co-po', 'co po', 'co–po', 'mapping matrix', 'pso'],
+  nba_attainment: ['attainment'],
+  nba_peo: ['peo', 'programme educational objective'],
+  nba_vision: ['vision', 'mission statement'],
+  nba_indirect: ['exit survey', 'alumni survey', 'employer survey'],
+  iso_internal_audit: ['internal audit'],
+  iso_mrm: ['management review', 'mrm'],
+  iso_capa: ['capa', 'corrective action', 'nonconformity', 'non-conformity'],
+  iso_sops: ['sop', 'standard operating procedure'],
+  iso_risks: ['risk register', 'risk and opportunity'],
+  iso_policy: ['quality policy'],
+  iso_scope: ['scope statement', 'eoms scope'],
+  nirf_perception: ['perception', 'peer list', 'employer list'],
+  nirf_pwd: ['ramp', 'differently abled', 'divyang', 'pwd'],
+  nirf_women: ['women students', 'girl students', 'women faculty'],
+  nirf_region: ['other state', 'outside state', 'foreign students']
 };
 
 function keywordTag(text) {
   const t = (text || '').toLowerCase();
   let best = null, bestHits = 0;
   for (const [key, words] of Object.entries(KEYWORDS)) {
-    const hits = words.filter(w => new RegExp(`(^|[^a-z])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z]|$)`).test(t)).length;
+    const hits = words.filter(w => new RegExp(`(^|[^a-z])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z]|$)`).test(t))
+      .reduce((n, w) => n + w.length, 0); // longer, more specific phrases win
     if (hits > bestHits) { best = key; bestHits = hits; }
   }
   return best ? { item_key: best, title: null, note: 'keyword match' } : { item_key: null, title: null, note: 'no match' };
 }
 
-const CHECKLIST = ATTRIBUTES.map(a => `Attribute ${a.no} ${a.name}:\n` + a.items.map(i => `  ${i.key}: ${i.label}`).join('\n')).join('\n');
+const CHECKLIST = Object.values(FRAMEWORKS).map(fw => `### ${fw.name}\n` + fw.sections.map(a => `${fw.unit} ${a.no} ${a.name}:\n` + a.items.map(i => `  ${i.key}: ${i.label}`).join('\n')).join('\n')).join('\n\n');
 
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 
@@ -72,8 +89,10 @@ async function tagEvidence({ text = '', buffer, mime, filename = '' }) {
     content.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: buffer.toString('base64') } });
   }
   content.push({ type: 'text', text:
-`You file evidence for an Indian college's NAAC Basic (Binary) Accreditation.
+`You file accreditation evidence for an Indian college (NAAC, NBA, NIRF, ISO 21001).
 Pick the ONE checklist key this evidence belongs to, or null if none fits.
+When a NAAC key fits as well as another framework's key, choose the NAAC key (the system links it to NBA, NIRF and ISO automatically).
+Use NBA, NIRF or ISO keys only for documents specific to them (e.g. CO-PO mapping, PEOs, internal audit, management review, CAPA, perception survey lists).
 
 ${CHECKLIST}
 

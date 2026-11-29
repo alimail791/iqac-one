@@ -4,11 +4,13 @@ const express = require('express');
 const cookieSession = require('cookie-session');
 const multer = require('multer');
 const { db, UPLOAD_DIR } = require('./db');
-const { ATTRIBUTES, ITEM_INDEX } = require('./framework');
+const { ATTRIBUTES, FRAMEWORKS, LINKED, ITEM_INDEX, where } = require('./framework');
 const core = require('./core');
 const v = require('./views');
 const whatsapp = require('./whatsapp');
 const reports = require('./reports');
+const nba = require('./nba');
+const nirf = require('./nirf');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -32,7 +34,7 @@ function auth(req, res, next) {
   req.college = db.prepare('SELECT * FROM colleges WHERE id = ?').get(u.college_id);
   next();
 }
-const withLabel = (e) => ({ ...e, itemLabel: e.item_key ? `${ITEM_INDEX[e.item_key].attribute}. ${ITEM_INDEX[e.item_key].label}` : null });
+const withLabel = (e) => ({ ...e, itemLabel: e.item_key ? where(e.item_key) : null });
 
 // ---------- public ----------
 app.get('/health', (req, res) => res.json({ ok: true }));
@@ -67,27 +69,35 @@ app.post('/login', (req, res) => {
 app.post('/logout', (req, res) => { req.session = null; res.redirect('/'); });
 
 // ---------- college workspace ----------
-app.get('/app', auth, (req, res) => {
-  const r = core.readiness(req.college.id);
-  const pending = db.prepare("SELECT COUNT(*) n FROM evidence WHERE college_id = ? AND status = 'pending'").get(req.college.id).n;
-  page(res, 'Dashboard', v.dashboard(req.college, r, pending), req.user);
-});
-app.get('/app/attr/:no', auth, (req, res) => {
-  const r = core.readiness(req.college.id);
-  const a = r.attrs.find(x => x.no === Number(req.params.no));
-  if (!a) return res.redirect('/app');
-  const rows = db.prepare('SELECT * FROM evidence WHERE college_id = ? AND attribute_no = ? ORDER BY created_at DESC').all(req.college.id, a.no).map(withLabel);
-  const byItem = {};
-  for (const e of rows) (byItem[e.item_key] ||= []).push(e);
-  page(res, a.name, v.attrPage(a, byItem), req.user);
-});
+const summaryOf = (collegeId) => Object.fromEntries(Object.keys(FRAMEWORKS).map(f => [f, core.readiness(collegeId, f).overall]));
+const pendingCount = (collegeId) => db.prepare("SELECT COUNT(*) n FROM evidence WHERE college_id = ? AND status = 'pending'").get(collegeId).n;
+// Extra panel on a framework dashboard (NBA attainment, NIRF data sheet)
+const extraPanel = { nba: () => v.nbaPanel(), nirf: () => v.nirfPanel() };
+
+function showDashboard(req, res, fwId) {
+  const r = core.readiness(req.college.id, fwId);
+  const extra = extraPanel[fwId] ? extraPanel[fwId](req) : '';
+  page(res, `${FRAMEWORKS[fwId].short} dashboard`, v.dashboard(req.college, r, pendingCount(req.college.id), summaryOf(req.college.id), extra), req.user);
+}
+function showSection(req, res, fwId, no) {
+  const r = core.readiness(req.college.id, fwId);
+  const a = r.attrs.find(x => x.no === no);
+  if (!a) return res.redirect(v.fwHome(fwId));
+  const byItem = core.evidenceForSection(req.college.id, fwId, no);
+  for (const k of Object.keys(byItem)) byItem[k] = byItem[k].map(withLabel);
+  page(res, a.name, v.attrPage(a, byItem, fwId), req.user);
+}
+app.get('/app', auth, (req, res) => showDashboard(req, res, 'naac'));
+app.get('/app/attr/:no', auth, (req, res) => showSection(req, res, 'naac', Number(req.params.no)));
+app.get('/app/f/:fw', auth, (req, res) => FRAMEWORKS[req.params.fw] ? showDashboard(req, res, req.params.fw) : res.redirect('/app'));
+app.get('/app/f/:fw/:no(\\d+)', auth, (req, res) => FRAMEWORKS[req.params.fw] ? showSection(req, res, req.params.fw, Number(req.params.no)) : res.redirect('/app'));
 app.get('/app/upload', auth, (req, res) => page(res, 'Upload', v.uploadPage(req.query.item), req.user));
 app.post('/app/upload', auth, upload.single('file'), async (req, res) => {
   if (!req.file) return page(res, 'Upload', v.uploadPage(null), req.user);
   const r = await core.saveEvidence(req.college.id, { buffer: req.file.buffer, mime: req.file.mimetype, originalName: req.file.originalname,
     text: req.body.text, source: 'upload', submittedBy: req.user.name, itemKey: req.body.item || null });
-  const where = r.item ? `${v.esc(r.item.attributeName)} › ${v.esc(r.item.label)}${r.ai ? ' (AI-tagged)' : ''}` : 'the review queue (not tagged yet)';
-  page(res, 'Upload', v.uploadPage(null, `Saved "${v.esc(r.title)}" under ${where}.`), req.user);
+  const placed = r.item ? `${v.esc(where(r.item.key))}${r.ai ? ' (AI-tagged)' : ''}` : 'the review queue (not tagged yet)';
+  page(res, 'Upload', v.uploadPage(null, `Saved "${v.esc(r.title)}" under ${placed}.`), req.user);
 });
 app.get('/app/review', auth, (req, res) => {
   const items = db.prepare("SELECT * FROM evidence WHERE college_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 200").all(req.college.id).map(withLabel);
@@ -96,10 +106,10 @@ app.get('/app/review', auth, (req, res) => {
 // IQAC changes an item's checklist tag (fixes the AI, or tags an untagged file)
 app.post('/app/evidence/:id/retag', auth, (req, res) => {
   const item = ITEM_INDEX[req.body.item];
-  if (item) db.prepare("UPDATE evidence SET item_key = ?, attribute_no = ?, ai_tagged = 0, ai_note = 'changed by IQAC' WHERE id = ? AND college_id = ?")
-    .run(req.body.item, item.attribute, Number(req.params.id), req.college.id);
+  if (item) db.prepare("UPDATE evidence SET item_key = ?, framework = ?, attribute_no = ?, ai_tagged = 0, ai_note = 'changed by IQAC' WHERE id = ? AND college_id = ?")
+    .run(req.body.item, item.framework, item.attribute, Number(req.params.id), req.college.id);
   const back = String(req.body.back || '');
-  res.redirect(/^\/app\/(review|attr\/\d{1,2})$/.test(back) ? back : '/app/review');
+  res.redirect(/^\/app\/(review|attr\/\d{1,2}|f\/(nba|nirf|iso)(\/\d{1,2})?)$/.test(back) ? back : '/app/review');
 });
 app.post('/app/evidence/:id/:action', auth, (req, res) => {
   const status = { approve: 'approved', reject: 'rejected' }[req.params.action];
@@ -135,14 +145,75 @@ app.post('/app/faculty/:id/delete', auth, (req, res) => {
   res.redirect('/app/faculty?m=removed');
 });
 app.get('/app/export.csv', auth, (req, res) => {
-  const rows = db.prepare('SELECT * FROM evidence WHERE college_id = ? ORDER BY attribute_no, item_key, created_at').all(req.college.id);
+  const rows = db.prepare('SELECT * FROM evidence WHERE college_id = ? ORDER BY framework, attribute_no, item_key, created_at').all(req.college.id);
   const q = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
-  const lines = [['Attribute', 'Checklist item', 'Title', 'Status', 'Source', 'Submitted by', 'Date'].map(q).join(',')];
+  const lines = [['Framework', 'Section', 'Checklist item', 'Also counts for', 'Title', 'Status', 'Source', 'Submitted by', 'Date'].map(q).join(',')];
   for (const e of rows) {
     const it = e.item_key ? ITEM_INDEX[e.item_key] : null;
-    lines.push([it ? `${it.attribute}. ${it.attributeName}` : 'Untagged', it ? it.label : '', e.title, e.status, e.source, e.submitted_by, e.created_at].map(q).join(','));
+    const also = it ? [...LINKED[it.key]].filter(k => k !== it.key).map(k => `${ITEM_INDEX[k].fwShort} ${ITEM_INDEX[k].attribute}`).join('; ') : '';
+    lines.push([it ? it.fwShort : 'Untagged', it ? `${it.unit} ${it.attribute}. ${it.attributeName}` : '', it ? it.label : '', also, e.title, e.status, e.source, e.submitted_by, e.created_at].map(q).join(','));
   }
   res.type('text/csv').attachment('iqac-one-evidence-index.csv').send(lines.join('\n'));
+});
+
+// ---------- NBA: courses and CO-PO attainment ----------
+const ownCourse = (req) => db.prepare('SELECT * FROM nba_courses WHERE id = ? AND college_id = ?').get(Number(req.params.id), req.college.id);
+app.get('/app/nba/courses', auth, (req, res) => {
+  const courses = db.prepare('SELECT * FROM nba_courses WHERE college_id = ? ORDER BY programme, code').all(req.college.id);
+  page(res, 'NBA courses', v.nbaCoursesPage(courses, nba.programmeSummary(req.college.id), nba.POS), req.user);
+});
+app.post('/app/nba/courses', auth, (req, res) => {
+  const { programme, code, name, year } = req.body;
+  const coCount = Math.min(8, Math.max(2, Number(req.body.co_count) || 5));
+  if (!programme || !code || !name) return res.redirect('/app/nba/courses');
+  const r = db.prepare('INSERT INTO nba_courses (college_id, programme, code, name, year, co_count) VALUES (?,?,?,?,?,?)')
+    .run(req.college.id, String(programme).slice(0, 80), String(code).slice(0, 20), String(name).slice(0, 120), String(year || '').slice(0, 9), coCount);
+  res.redirect(`/app/nba/courses/${r.lastInsertRowid}`);
+});
+app.get('/app/nba/courses/:id', auth, (req, res) => {
+  const c = ownCourse(req);
+  if (!c) return res.redirect('/app/nba/courses');
+  page(res, c.code, v.nbaCoursePage(c, nba.POS, nba.LEVELS, c.result ? JSON.parse(c.result) : null, req.query.saved ? 'Saved and calculated.' : ''), req.user);
+});
+app.post('/app/nba/courses/:id', auth, (req, res) => {
+  const c = ownCourse(req);
+  if (!c) return res.redirect('/app/nba/courses');
+  const mapping = {};
+  for (let i = 1; i <= c.co_count; i++) for (const po of nba.POS) {
+    const w = Number(req.body[`m_CO${i}_${po}`]) || 0;
+    if (w >= 1 && w <= 3) (mapping[`CO${i}`] ||= {})[po] = w;
+  }
+  const marks = String(req.body.marks || '').slice(0, 200000);
+  const target = Math.min(100, Math.max(1, Number(req.body.target_pct) || 60));
+  const updated = { ...c, mapping: JSON.stringify(mapping), marks, target_pct: target };
+  const result = nba.compute(updated);
+  db.prepare('UPDATE nba_courses SET mapping = ?, marks = ?, target_pct = ?, result = ? WHERE id = ?')
+    .run(updated.mapping, marks, target, result.students ? JSON.stringify(result) : null, c.id);
+  // The calculation itself is Criterion 3 evidence (mapping + attainment), recorded once per course
+  if (result.students) {
+    const title = `CO-PO attainment: ${c.code} ${c.name}${c.year ? ' (' + c.year + ')' : ''}`;
+    if (!db.prepare("SELECT 1 FROM evidence WHERE college_id = ? AND title = ? AND source = 'calculator'").get(req.college.id, title))
+      db.prepare("INSERT INTO evidence (college_id, item_key, framework, attribute_no, title, source, submitted_by, status) VALUES (?, 'nba_attainment', 'nba', 3, ?, 'calculator', ?, 'approved')")
+        .run(req.college.id, title, req.user.name);
+    if (Object.keys(mapping).length && !db.prepare("SELECT 1 FROM evidence WHERE college_id = ? AND title = ? AND source = 'calculator'").get(req.college.id, 'CO-PO mapping: ' + c.code))
+      db.prepare("INSERT INTO evidence (college_id, item_key, framework, attribute_no, title, source, submitted_by, status) VALUES (?, 'nba_co_po', 'nba', 3, ?, 'calculator', ?, 'approved')")
+        .run(req.college.id, 'CO-PO mapping: ' + c.code, req.user.name);
+  }
+  res.redirect(`/app/nba/courses/${c.id}?saved=1`);
+});
+
+// ---------- NIRF data sheet ----------
+const currentYear = () => { const d = new Date(); const y = d.getMonth() >= 5 ? d.getFullYear() : d.getFullYear() - 1; return `${y}-${String(y + 1).slice(2)}`; };
+app.get('/app/nirf/data', auth, (req, res) => {
+  const year = /^\d{4}-\d{2}$/.test(req.query.year || '') ? req.query.year : currentYear();
+  const years = [...new Set([currentYear(), ...nirf.years(req.college.id)])];
+  const data = nirf.get(req.college.id, year);
+  page(res, 'NIRF data sheet', v.nirfPage(year, years, data, nirf.FIELDS, nirf.derive(data), req.query.saved ? 'Saved.' : ''), req.user);
+});
+app.post('/app/nirf/data', auth, (req, res) => {
+  const year = /^\d{4}-\d{2}$/.test(req.query.year || '') ? req.query.year : currentYear();
+  nirf.save(req.college.id, year, req.body);
+  res.redirect(`/app/nirf/data?year=${year}&saved=1`);
 });
 
 // ---------- AI report writer ----------
@@ -152,8 +223,10 @@ app.get('/app/reports', auth, (req, res) => {
 });
 app.post('/app/reports', auth, async (req, res, next) => {
   try {
-    const kind = String(req.body.kind || '');
-    const id = await reports.generate(req.college, kind, kind === 'attribute' ? Number(req.body.attribute) : null);
+    let kind = String(req.body.kind || '');
+    let section = String(req.body.section || '');
+    if (kind === 'attribute') { kind = 'section'; section = `naac:${Number(req.body.attribute) || 1}`; } // older form
+    const id = await reports.generate(req.college, kind, section);
     res.redirect(`/app/reports/${id}`);
   } catch (e) { next(e); }
 });

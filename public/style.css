@@ -35,4 +35,7 @@ input[type=radio]{min-height:auto}input[type=file]{padding:10px}
 .t{width:100%;border-collapse:collapse;font-size:14px}.t td,.t th{padding:10px 8px;border-top:1px solid #EEF1F4;text-align:left}.w40{width:40%}
 .list{list-style:none;margin:8px 0;padding:0}.ev{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid #EEF1F4;flex-wrap:wrap}
 .retag{margin-top:6px;align-items:flex-end}.retag select{min-height:36px;max-width:280px;font-size:13px}.retag label{font-weight:500}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 14px}.tabs a{padding:8px 14px;border-radius:999px;border:1px solid #CBD3DD;background:#fff;color:#14202E;text-decoration:none;font-size:14px;min-height:44px;display:inline-flex;align-items:center;gap:6px}
+.tabs a.on{background:#0F766E;border-color:#0F766E;color:#fff}
+.scroll{overflow-x:auto}.t.grid select{min-height:34px;padding:0 4px}.t.grid td,.t.grid th{padding:4px;text-align:center}
 .err{color:#B91C1C;font-weight:600}.ok{color:#0B5A53;font-weight:600}

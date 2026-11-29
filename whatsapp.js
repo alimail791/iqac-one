@@ -3,6 +3,7 @@
 // 2) Forwarding API for the existing WA-bot: POST /api/intake (header x-api-key)
 const { db } = require('./db');
 const { saveEvidence, normPhone } = require('./core');
+const { LINKED, ITEM_INDEX, where } = require('./framework');
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
 const TOKEN = process.env.WHATSAPP_TOKEN;
@@ -31,7 +32,11 @@ function findFaculty(phone) {
 }
 
 function replyFor(result) {
-  if (result.item) return `Saved: "${result.title}"\nFiled under NAAC Attribute ${result.item.attribute} (${result.item.attributeName}) > ${result.item.label}. IQAC will review it.`;
+  if (result.item) {
+    const links = [...LINKED[result.item.key]].filter(k => k !== result.item.key).map(k => ITEM_INDEX[k].fwShort);
+    const also = [...new Set(links)].filter(f => f !== result.item.fwShort);
+    return `Saved: "${result.title}"\nFiled under ${where(result.item.key)}.${also.length ? ` Also counts for ${also.join(', ')}.` : ''} IQAC will review it.`;
+  }
   return `Saved: "${result.title}". IQAC will file it under the right NAAC metric.`;
 }
 

@@ -33,6 +33,18 @@ CREATE TABLE IF NOT EXISTS leads (
   id INTEGER PRIMARY KEY, college TEXT, name TEXT, phone TEXT, email TEXT,
   answers TEXT, score INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE INDEX IF NOT EXISTS ev_college ON evidence(college_id, status);
+CREATE TABLE IF NOT EXISTS nba_courses (
+  id INTEGER PRIMARY KEY, college_id INTEGER NOT NULL REFERENCES colleges(id),
+  programme TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL, year TEXT,
+  co_count INTEGER NOT NULL, mapping TEXT NOT NULL DEFAULT '{}', marks TEXT, result TEXT,
+  target_pct REAL NOT NULL DEFAULT 60, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS nirf_data (
+  college_id INTEGER NOT NULL REFERENCES colleges(id), year TEXT NOT NULL, data TEXT NOT NULL,
+  updated_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (college_id, year));
 `);
+// v0.2: evidence can belong to any framework (NAAC, NBA, NIRF, ISO)
+if (!db.prepare('PRAGMA table_info(evidence)').all().some(c => c.name === 'framework')) {
+  db.exec("ALTER TABLE evidence ADD COLUMN framework TEXT; UPDATE evidence SET framework = 'naac' WHERE item_key IS NOT NULL;");
+}
 
 module.exports = { db, DATA_DIR, UPLOAD_DIR };

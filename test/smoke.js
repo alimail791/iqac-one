@@ -105,6 +105,67 @@ const app = require('../server');
   r = await req('/app/faculty', form({ name: 'Dr Priya', phone: '9000011111', dept: 'Physics' }));
   assert.equal(r.headers.get('location'), '/app/faculty?m=added'); ok('freed number can join another college');
 
+  // ---------- NBA / NIRF / ISO ----------
+  cookie = myCookie;
+  // Cross-mapping: the FDP certificate filed for NAAC also counts for NBA Criterion 5 and ISO Clause 7
+  const nba5 = await (await req('/app/f/nba/5')).text();
+  assert.match(nba5, /Faculty development and training[\s\S]*?(Submitted|Approved)/); ok('NAAC FDP counts for NBA criterion 5');
+  assert.match(await (await req('/app/f/iso/7')).text(), /Competence and training records[\s\S]*?(Submitted|Approved)/); ok('…and ISO clause 7');
+  const nbaDash = await (await req('/app/f/nba')).text();
+  assert.match(nbaDash, /NBA programme accreditation readiness/);
+  assert.match(nbaDash, /class="on">NBA/); ok('NBA dashboard + tabs');
+  assert.match(await (await req('/app/f/nirf')).text(), /NIRF data sheet/);
+  assert.match(await (await req('/app/f/iso')).text(), /ISO 21001/); ok('NIRF and ISO dashboards');
+  assert.equal((await req('/app/f/xyz')).headers.get('location'), '/app'); ok('unknown framework redirects');
+
+  // WhatsApp reply names the framework and the linked ones
+  const facReply = await (await fetch(base + '/api/intake', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': 'test-key' },
+    body: JSON.stringify({ phone: '919000022222', text: 'x' }) })).json();
+  assert.match(facReply.reply, /not registered/);
+  await req('/app/faculty', form({ name: 'Dr Ravi', phone: '9000022222', dept: 'CSE' }));
+  const fdpReply = await (await fetch(base + '/api/intake', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': 'test-key' },
+    body: JSON.stringify({ phone: '919000022222', text: 'FDP certificate on cloud computing', media_base64: Buffer.from('x').toString('base64'), mime: 'application/pdf', filename: 'fdp.pdf' }) })).json();
+  assert.match(fdpReply.reply, /NAAC Attribute 2[\s\S]*Also counts for NBA, ISO/); ok('WhatsApp reply shows cross-framework credit');
+
+  // Retag straight to an ISO item and come back to the ISO page
+  const isoRv = await (await req('/app/review')).text();
+  const anyId = isoRv.match(/\/app\/evidence\/(\d+)\/retag/)[1];
+  r = await req(`/app/evidence/${anyId}/retag`, form({ item: 'iso_internal_audit', back: '/app/f/iso/9' }));
+  assert.equal(r.headers.get('location'), '/app/f/iso/9'); ok('retag to ISO item, back to ISO page');
+
+  // NBA course: CO-PO mapping + marks -> attainment, recorded as Criterion 3 evidence
+  r = await req('/app/nba/courses', form({ programme: 'B.E. CSE', code: 'CS301', name: 'Data Structures', year: '2025-26', co_count: '3' }));
+  const courseUrl = r.headers.get('location');
+  assert.match(courseUrl, /\/app\/nba\/courses\/\d+/);
+  r = await req(courseUrl, form({ m_CO1_PO1: '3', m_CO1_PO2: '2', m_CO2_PO1: '1', m_CO2_PO3: '3', m_CO3_PSO1: '2', target_pct: '60',
+    marks: 'Name,CO1,CO2,CO3\nMAX,10,20,10\nA,8,15,5\nB,6,10,7\nC,9,8,6\nD,5,18,9\nE,7,12,4' }));
+  const course = await (await req(r.headers.get('location'))).text();
+  assert.match(course, /4 \/ 5/);
+  assert.match(course, /<td>2\.75<\/td>/); ok('CO-PO attainment (PO1 = 2.75)');
+  assert.match(await (await req('/app/nba/courses')).text(), /B\.E\. CSE · PO attainment/); ok('programme PO summary');
+  assert.match(await (await req('/app/f/nba/3')).text(), /CO-PO attainment: CS301/); ok('attainment counted as NBA criterion 3 evidence');
+  await req(courseUrl, form({ m_CO1_PO1: '3', m_CO1_PO2: '2', m_CO2_PO1: '1', m_CO2_PO3: '3', m_CO3_PSO1: '2', target_pct: '60',
+    marks: 'Name,CO1,CO2,CO3\nMAX,10,20,10\nA,8,15,5\nB,6,10,7\nC,9,8,6\nD,5,18,9\nE,7,12,4' }));
+  assert.equal((await (await req('/app/export.csv')).text()).match(/CO-PO attainment: CS301/g).length, 1); ok('recalculating does not duplicate evidence');
+
+  // NIRF data sheet
+  r = await req('/app/nirf/data?year=2025-26', form({ students: '1500', faculty: '100', faculty_phd: '40', graduating: '400', placed: '200', higher_studies: '60', women_students: '900' }));
+  const nirfPage = await (await req(r.headers.get('location'))).text();
+  assert.match(nirfPage, /1 : 15/);
+  assert.match(nirfPage, /<b>40%<\/b>/);
+  assert.match(nirfPage, /<b>65%<\/b>/); ok('NIRF ratios');
+  r = await req('/app/nirf/data?year=2025-26', form({ students: '-5' }));
+  assert.doesNotMatch(await (await req('/app/nirf/data?year=2025-26')).text(), /value="-5"/); ok('NIRF rejects negative numbers');
+
+  // Reports for other frameworks
+  r = await req('/app/reports', form({ kind: 'section', section: 'nba:3' }));
+  const nbaRep = await (await req(r.headers.get('location'))).text();
+  assert.match(nbaRep, /NBA Criterion 3/); assert.match(nbaRep, /PO1 2\.75/); ok('NBA criterion 3 draft includes PO attainment');
+  r = await req('/app/reports', form({ kind: 'gap', section: 'iso:4' }));
+  assert.match(await (await req(r.headers.get('location'))).text(), /ISO gap report/); ok('ISO gap report');
+  r = await req('/app/reports', form({ kind: 'section', section: 'nirf:1' }));
+  assert.match(await (await req(r.headers.get('location'))).text(), /Student : faculty ratio: 1 : 15/); ok('NIRF draft uses data sheet');
+
   srv.close();
   console.log('ALL PASSED');
 })().catch(e => { console.error(e); process.exit(1); });
