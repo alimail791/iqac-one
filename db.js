@@ -1,0 +1,38 @@
+const fs = require('fs');
+const path = require('path');
+const { DatabaseSync } = require('node:sqlite');
+
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
+const db = new DatabaseSync(path.join(DATA_DIR, 'iqac-one.db'));
+db.exec(`
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS colleges (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT, kind TEXT,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY, college_id INTEGER NOT NULL REFERENCES colleges(id),
+  name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, pass_hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'iqac', created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS faculty (
+  id INTEGER PRIMARY KEY, college_id INTEGER NOT NULL REFERENCES colleges(id),
+  name TEXT NOT NULL, phone TEXT NOT NULL UNIQUE, dept TEXT,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS evidence (
+  id INTEGER PRIMARY KEY, college_id INTEGER NOT NULL REFERENCES colleges(id),
+  item_key TEXT, attribute_no INTEGER, title TEXT NOT NULL,
+  original_name TEXT, stored_name TEXT, mime TEXT,
+  source TEXT NOT NULL DEFAULT 'upload', submitted_by TEXT,
+  ai_tagged INTEGER NOT NULL DEFAULT 0, ai_note TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS leads (
+  id INTEGER PRIMARY KEY, college TEXT, name TEXT, phone TEXT, email TEXT,
+  answers TEXT, score INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS ev_college ON evidence(college_id, status);
+`);
+
+module.exports = { db, DATA_DIR, UPLOAD_DIR };

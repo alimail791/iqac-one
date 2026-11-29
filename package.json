@@ -1,0 +1,20 @@
+{
+  "name": "iqac-one",
+  "version": "0.1.0",
+  "description": "IQAC One - NAAC/NBA/NIRF/ISO accreditation workspace for colleges (MVP: readiness check, evidence vault, WhatsApp intake, AI tagging)",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/smoke.js"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "cookie-session": "^2.1.0",
+    "express": "^4.21.2",
+    "multer": "^2.0.2"
+  }
+}
