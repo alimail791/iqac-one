@@ -25,6 +25,14 @@ NAAC / NBA / NIRF / ISO accreditation workspace for colleges. A ClassCoach produ
 
 Checklists and crosswalk live in `framework.js`. Edit that file when NAAC, NBA, NIRF or ISO change a rule.
 
+### Owner admin dashboard (v0.3)
+
+`/admin` — for the IQAC One owner, not colleges. Log in at `/admin/login` with `ADMIN_KEY` (Railway variable, 16+ characters; admin is off without it).
+
+- **Overview**: colleges, paid plans, readiness-check leads (last 7 days, not yet contacted), faculty, evidence (WhatsApp vs upload), AI tagging and drafts, NBA courses, plans ending within 30 days, latest evidence across colleges
+- **Leads**: everyone who took the free check, with WhatsApp click-to-chat, score, a "signed up" tag, and follow-up status (new, contacted, demo booked, won, lost) + note. CSV export
+- **Colleges**: each workspace's faculty, evidence, AI drafts, last upload, readiness in all four frameworks, and plan (Free, Trial, Starter, Pro, Institution) with paid-until date and note
+
 ## Run locally
 
 ```

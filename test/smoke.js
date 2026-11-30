@@ -6,6 +6,7 @@ const assert = require('assert');
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'iqac1-'));
 process.env.INTAKE_API_KEY = 'test-key';
 process.env.WHATSAPP_VERIFY_TOKEN = 'verify-me';
+process.env.ADMIN_KEY = 'test-admin-key-123456';
 delete process.env.ANTHROPIC_API_KEY;
 const app = require('../server');
 
@@ -165,6 +166,35 @@ const app = require('../server');
   assert.match(await (await req(r.headers.get('location'))).text(), /ISO gap report/); ok('ISO gap report');
   r = await req('/app/reports', form({ kind: 'section', section: 'nirf:1' }));
   assert.match(await (await req(r.headers.get('location'))).text(), /Student : faculty ratio: 1 : 15/); ok('NIRF draft uses data sheet');
+
+  // ---------- Owner admin dashboard ----------
+  const collegeCookie = cookie;
+  assert.equal((await req('/admin')).headers.get('location'), '/admin/login'); ok('admin needs login (college session is not admin)');
+  cookie = '';
+  assert.equal((await req('/admin')).headers.get('location'), '/admin/login');
+  assert.equal((await req('/admin/login', form({ key: 'wrong' }))).headers.get('location'), '/admin/login?e=1'); ok('wrong admin key refused');
+  assert.equal((await req('/admin/login', form({ key: 'test-admin-key-123456' }))).headers.get('location'), '/admin'); ok('admin login');
+  const ov = await (await req('/admin')).text();
+  assert.match(ov, /Colleges<\/div><div[^>]*>2</);
+  assert.match(ov, /Readiness-check leads/); ok('admin overview counts');
+  const leads = await (await req('/admin/leads')).text();
+  assert.match(leads, /Test College/);
+  assert.match(leads, /wa\.me\/919876543210/); ok('leads list with WhatsApp link');
+  const leadId = leads.match(/\/admin\/leads\/(\d+)/)[1];
+  await req(`/admin/leads/${leadId}`, form({ status: 'demo booked', note: 'Demo Friday 11am' }));
+  const booked = await (await req('/admin/leads?status=demo%20booked')).text();
+  assert.match(booked, /Demo Friday 11am/); ok('lead follow-up saved and filtered');
+  const cols = await (await req('/admin/colleges')).text();
+  assert.match(cols, /Raise College/); assert.match(cols, /NBA \d+%/); ok('colleges list with readiness');
+  const cid = cols.match(/\/admin\/colleges\/(\d+)/)[1];
+  await req(`/admin/colleges/${cid}`, form({ plan: 'Pro', plan_until: '2026-12-20', note: 'Paid by NEFT' }));
+  const cols2 = await (await req('/admin/colleges')).text();
+  assert.match(cols2, /<option selected>Pro<\/option>/); assert.match(cols2, /Paid by NEFT/); ok('plan saved');
+  assert.match(await (await req('/admin')).text(), /2026-12-20/); ok('plan ending soon shows on overview');
+  assert.match(await (await req('/admin/leads.csv')).text(), /demo booked/); ok('leads CSV');
+  await req('/admin/logout', { method: 'POST' });
+  assert.equal((await req('/admin')).headers.get('location'), '/admin/login'); ok('admin logout');
+  cookie = collegeCookie;
 
   srv.close();
   console.log('ALL PASSED');

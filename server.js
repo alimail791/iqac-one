@@ -26,6 +26,7 @@ app.use(cookieSession({
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
 
 const page = (res, title, body, user) => res.send(v.layout(title, body, user));
+require('./admin').mount(app);
 const currentUser = (req) => req.session?.uid ? db.prepare('SELECT * FROM users WHERE id = ?').get(req.session.uid) : null;
 function auth(req, res, next) {
   const u = currentUser(req);
