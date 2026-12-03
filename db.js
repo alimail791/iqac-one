@@ -48,3 +48,10 @@ if (!db.prepare('PRAGMA table_info(evidence)').all().some(c => c.name === 'frame
 }
 
 module.exports = { db, DATA_DIR, UPLOAD_DIR };
+
+// v0.4: department on each evidence row (for the principal overview); backfill from "Name (Dept)"
+if (!db.prepare('PRAGMA table_info(evidence)').all().some(c => c.name === 'dept')) {
+  db.exec('ALTER TABLE evidence ADD COLUMN dept TEXT');
+  db.exec(`UPDATE evidence SET dept = trim(substr(submitted_by, instr(submitted_by, '(') + 1, length(submitted_by) - instr(submitted_by, '(') - 1))
+    WHERE source = 'whatsapp' AND submitted_by LIKE '%(%)' AND submitted_by NOT LIKE '%(faculty)'`);
+}

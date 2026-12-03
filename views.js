@@ -8,8 +8,11 @@ const tone = (p) => p >= 75 ? 'good' : p >= 50 ? 'mid' : 'low';
 const bar = (p) => `<div class="bar"><span class="${tone(p)}" style="width:${Number(p) || 0}%"></span></div>`;
 
 function layout(title, body, user) {
-  const nav = user
-    ? `<a href="/app">NAAC</a><a href="/app/f/nba">NBA</a><a href="/app/f/nirf">NIRF</a><a href="/app/f/iso">ISO</a><a href="/app/review">Review</a><a href="/app/reports">AI reports</a><a href="/app/faculty">Faculty</a><a href="/app/export.csv">Export</a><form method="post" action="/logout" class="inline"><button class="link">Log out</button></form>`
+  const principal = user && user.role === 'principal';
+  const nav = principal
+    ? `<a href="/app/overview">Overview</a><a href="/app">NAAC</a><a href="/app/f/nba">NBA</a><a href="/app/f/nirf">NIRF</a><a href="/app/f/iso">ISO</a><a href="/app/reports">AI reports</a><a href="/app/export.csv">Export</a><form method="post" action="/logout" class="inline"><button class="link">Log out</button></form>`
+    : user
+    ? `<a href="/app/overview">Overview</a><a href="/app">NAAC</a><a href="/app/f/nba">NBA</a><a href="/app/f/nirf">NIRF</a><a href="/app/f/iso">ISO</a><a href="/app/review">Review</a><a href="/app/reports">AI reports</a><a href="/app/faculty">Faculty</a><a href="/app/team">Team</a><a href="/app/export.csv">Export</a><form method="post" action="/logout" class="inline"><button class="link">Log out</button></form>`
     : `<a href="/check">Free readiness check</a><a href="/login">Log in</a><a class="btn small" href="/signup">Start free</a>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)} · IQAC One</title><link rel="stylesheet" href="/style.css"></head><body>
@@ -71,12 +74,12 @@ ${mode === 'signup' ? `<label>College name<input name="college" required maxleng
 const fwTabs = (active, summary) => `<nav class="tabs" aria-label="Frameworks">${Object.values(FRAMEWORKS).map(f =>
   `<a href="${fwHome(f.id)}" class="${f.id === active ? 'on' : ''}">${f.short} <b>${summary[f.id] ?? 0}%</b></a>`).join('')}</nav>`;
 
-function dashboard(college, r, pending, summary, extra = '') {
+function dashboard(college, r, pending, summary, extra = '', canEdit = true) {
   const fw = r.fw;
   const cards = r.attrs.map(a => `<a class="card attr" href="${sectionUrl(fw.id, a.no)}"><div class="row"><span class="muted small">${fw.unit} ${a.no}${a.type ? ' · ' + esc(a.type) : ''}</span><span class="tag ${tone(a.pct)}">${a.pct}%</span></div>
 <h3>${esc(a.name)}</h3>${bar(a.pct)}<p class="muted small">${a.done}/${a.total} items with evidence · ${a.approved} approved</p></a>`).join('');
   return `<div class="row wrapgap"><div><p class="muted">${esc(college.name)}${college.city ? ' · ' + esc(college.city) : ''}</p><h1>${esc(fw.name)} readiness</h1></div>
-<div class="row wrapgap"><a class="btn ghost" href="/app/review">Review queue (${pending})</a><a class="btn" href="/app/upload">Upload evidence</a></div></div>
+${canEdit ? `<div class="row wrapgap"><a class="btn ghost" href="/app/review">Review queue (${pending})</a><a class="btn" href="/app/upload">Upload evidence</a></div>` : `<a class="btn ghost" href="/app/overview">Overall view</a>`}</div>
 ${fwTabs(fw.id, summary)}
 <div class="card verdict ${r.ready ? 'ok' : ''}"><b>${esc(r.verdict)}</b><span>Overall ${r.overall}% · ${r.missing} checklist items still missing</span></div>
 ${extra}<div class="grid2">${cards}</div>
@@ -92,21 +95,21 @@ const retagForm = (e, back) => `<form method="post" action="/app/evidence/${e.id
 <label class="small">Checklist item<select name="item" aria-label="Checklist item for ${esc(e.title)}"><option value="">Choose…</option>${itemOptions(e.item_key)}</select></label>
 <button class="btn small ghost">Change item</button></form>`;
 
-function evidenceRow(e, withActions, back) {
+function evidenceRow(e, withActions, back, canEdit = true) {
   const file = e.stored_name ? `<a href="/app/file/${e.id}">open</a>` : '';
   const actions = withActions ? `<form method="post" action="/app/evidence/${e.id}/approve" class="inline"><button class="btn small">Approve</button></form>
 <form method="post" action="/app/evidence/${e.id}/reject" class="inline"><button class="btn small ghost">Reject</button></form>` : `<span class="tag ${e.status === 'approved' ? 'good' : e.status === 'rejected' ? 'low' : 'mid'}">${esc(e.status)}</span>`;
-  return `<li class="ev"><div><b>${esc(e.title)}</b><div class="muted small">${esc(e.itemLabel || 'Not tagged yet')} · ${esc(e.source)}${e.submitted_by ? ' · ' + esc(e.submitted_by) : ''}${e.ai_tagged ? ' · AI-tagged' : ''} ${file}</div>${retagForm(e, back || '/app/review')}</div><div class="row">${actions}</div></li>`;
+  return `<li class="ev"><div><b>${esc(e.title)}</b><div class="muted small">${esc(e.itemLabel || 'Not tagged yet')} · ${esc(e.source)}${e.submitted_by ? ' · ' + esc(e.submitted_by) : ''}${e.ai_tagged ? ' · AI-tagged' : ''} ${file}</div>${canEdit ? retagForm(e, back || '/app/review') : ''}</div><div class="row">${actions}</div></li>`;
 }
 
-function attrPage(a, evidenceByItem, fwId = 'naac') {
+function attrPage(a, evidenceByItem, fwId = 'naac', canEdit = true) {
   const fw = FRAMEWORKS[fwId];
   const back = sectionUrl(fwId, a.no);
   const items = a.items.map(i => {
-    const list = (evidenceByItem[i.key] || []).map(e => evidenceRow(e, false, back)).join('');
+    const list = (evidenceByItem[i.key] || []).map(e => evidenceRow(e, false, back, canEdit)).join('');
     return `<div class="card"><div class="row"><h3>${esc(i.label)}</h3><span class="tag ${i.approved ? 'good' : i.covered ? 'mid' : 'low'}">${i.approved ? 'Approved' : i.covered ? 'Submitted' : 'Missing'}</span></div>
 <ul class="list">${list || '<li class="muted small">No evidence yet.</li>'}</ul>
-<a class="small" href="/app/upload?item=${i.key}">Add evidence</a></div>`;
+${canEdit ? `<a class="small" href="/app/upload?item=${i.key}">Add evidence</a>` : ''}</div>`;
   }).join('');
   return `<p><a href="${fwHome(fwId)}">← ${fw.short} dashboard</a></p><h1>${fw.short} ${fw.unit} ${a.no}. ${esc(a.name)} <span class="tag ${tone(a.pct)}">${a.pct}%</span></h1><div class="stack">${items}</div>`;
 }
@@ -137,21 +140,25 @@ ${list.map(f => `<tr><td>${esc(f.name)}</td><td>${esc(f.phone)}</td><td>${esc(f.
 <p class="muted small">Removing a number stops new WhatsApp evidence from it. Files already sent stay in your vault.</p></div>`;
 }
 
-function reportsPage(list, kinds, aiOn) {
+function reportsPage(list, kinds, aiOn, canEdit = true) {
   const secOpts = Object.values(FRAMEWORKS).map(fw => `<optgroup label="${fw.name}">${fw.sections.map(a => `<option value="${fw.id}:${a.no}">${fw.short} ${a.no}. ${esc(a.name)}</option>`).join('')}</optgroup>`).join('');
   const kindOpts = Object.entries(kinds).map(([k, label]) => `<option value="${k}">${esc(label)}</option>`).join('');
   const rows = list.map(r => `<li class="ev"><div><a href="/app/reports/${r.id}"><b>${esc(r.title)}</b></a><div class="muted small">${esc(r.created_at)} · ${r.model ? 'AI: ' + esc(r.model) : 'outline'}</div></div>
 <span class="tag ${r.status === 'approved' ? 'good' : 'mid'}">${r.status === 'approved' ? 'Approved' : 'AI draft'}</span></li>`).join('');
   return `<h1>AI report writer</h1>
 <p class="muted">Drafts are written only from your evidence. Every claim cites its file, e.g. [E12], and missing items show as [MISSING]. ${aiOn ? '' : '<b>AI is off:</b> add ANTHROPIC_API_KEY to get written drafts; until then you get a structured outline.'}</p>
-<div class="card"><form method="post" action="/app/reports" class="row wrapgap">
+${canEdit ? `<div class="card"><form method="post" action="/app/reports" class="row wrapgap">
 <label>Document<select name="kind">${kindOpts}</select></label>
 <label>Section (narrative) or framework (gap report)<select name="section">${secOpts}</select></label>
-<button class="btn">Write draft</button></form><p class="muted small">Takes up to a minute.</p></div>
+<button class="btn">Write draft</button></form><p class="muted small">Takes up to a minute.</p></div>` : ''}
 <div class="card"><ul class="list">${rows || '<li class="muted">No drafts yet.</li>'}</ul></div>`;
 }
 
-function reportPage(r) {
+function reportPage(r, canEdit = true) {
+  if (!canEdit) return `<p><a href="/app/reports">← Reports</a></p>
+<div class="row wrapgap"><h1>${esc(r.title)}</h1><span class="tag ${r.status === 'approved' ? 'good' : 'mid'}">${r.status === 'approved' ? 'Approved by IQAC' : 'AI draft — not yet approved'}</span></div>
+<div class="card" style="white-space:pre-wrap;line-height:1.6">${esc(r.content)}</div>
+<a class="btn ghost" href="/app/reports/${r.id}/download">Download .txt</a>`;
   return `<p><a href="/app/reports">← Reports</a></p>
 <div class="row wrapgap"><h1>${esc(r.title)}</h1><span class="tag ${r.status === 'approved' ? 'good' : 'mid'}">${r.status === 'approved' ? 'Approved' : 'AI draft — check before use'}</span></div>
 <form method="post" action="/app/reports/${r.id}" class="stack">
@@ -221,4 +228,17 @@ ${msg ? `<p class="ok">${esc(msg)}</p>` : ''}
 <form method="post" action="/app/nirf/data?year=${encodeURIComponent(year)}" class="stack">${inputs}<button class="btn">Save data sheet</button></form>`;
 }
 
-module.exports = { nbaPanel, nbaCoursesPage, nbaCoursePage, nirfPanel, nirfPage, fwHome, sectionUrl, reportsPage, reportPage, esc, layout, home, checkForm, checkResult, authForm, dashboard, attrPage, uploadPage, reviewPage, facultyPage };
+function teamPage(users, me, msg) {
+  const rows = users.map(u => `<tr><td>${esc(u.name)}</td><td>${esc(u.email)}</td><td>${u.role === 'principal' ? 'Principal (view only)' : 'IQAC (full access)'}</td>
+<td>${u.id === me.id ? '<span class="muted small">you</span>' : `<form method="post" action="/app/team/${u.id}/delete" class="inline"><button class="btn small ghost" aria-label="Remove ${esc(u.name)}">Remove</button></form>`}</td></tr>`).join('');
+  return `<h1>Team logins</h1>${msg ? `<p class="${msg.ok ? 'ok' : 'err'}">${esc(msg.text)}</p>` : ''}
+<div class="card stack"><p>Give the principal a <b>view-only</b> login: they see the overall dashboard, every framework, reports and the export, but cannot change anything. Share the email and password with them yourself.</p>
+<form method="post" action="/app/team" class="row wrapgap">
+<label>Name<input name="name" required maxlength="100"></label><label>Email<input name="email" type="email" required maxlength="160"></label>
+<label>Temporary password<input name="password" type="text" required minlength="8" autocomplete="off"></label>
+<label>Access<select name="role"><option value="principal">Principal (view only)</option><option value="iqac">IQAC (full access)</option></select></label>
+<button class="btn">Add login</button></form></div>
+<div class="card scroll"><table class="t"><thead><tr><th>Name</th><th>Email</th><th>Access</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+module.exports = { teamPage, nbaPanel, nbaCoursesPage, nbaCoursePage, nirfPanel, nirfPage, fwHome, sectionUrl, reportsPage, reportPage, esc, layout, home, checkForm, checkResult, authForm, dashboard, attrPage, uploadPage, reviewPage, facultyPage };

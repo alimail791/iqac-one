@@ -26,7 +26,7 @@ function normPhone(p) {
 // ---------- evidence ----------
 const EXT = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'application/pdf': '.pdf' };
 
-async function saveEvidence(collegeId, { buffer, mime, originalName, text, source, submittedBy, itemKey }) {
+async function saveEvidence(collegeId, { buffer, mime, originalName, text, source, submittedBy, itemKey, dept }) {
   let tag = { item_key: itemKey && ITEM_INDEX[itemKey] ? itemKey : null, title: null, note: null, ai: false };
   if (!tag.item_key) tag = await tagEvidence({ text, buffer, mime, filename: originalName });
   let storedName = null;
@@ -37,9 +37,9 @@ async function saveEvidence(collegeId, { buffer, mime, originalName, text, sourc
   }
   const item = tag.item_key ? ITEM_INDEX[tag.item_key] : null;
   const title = (tag.title || text || originalName || 'Untitled evidence').toString().slice(0, 160);
-  const r = db.prepare(`INSERT INTO evidence (college_id, item_key, framework, attribute_no, title, original_name, stored_name, mime, source, submitted_by, ai_tagged, ai_note)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(collegeId, tag.item_key, item ? item.framework : null, item ? item.attribute : null, title,
-    originalName || null, storedName, mime || null, source || 'upload', submittedBy || null, tag.ai ? 1 : 0, tag.note || null);
+  const r = db.prepare(`INSERT INTO evidence (college_id, item_key, framework, attribute_no, title, original_name, stored_name, mime, source, submitted_by, ai_tagged, ai_note, dept)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(collegeId, tag.item_key, item ? item.framework : null, item ? item.attribute : null, title,
+    originalName || null, storedName, mime || null, source || 'upload', submittedBy || null, tag.ai ? 1 : 0, tag.note || null, dept || null);
   return { id: Number(r.lastInsertRowid), item, title, ai: tag.ai };
 }
 

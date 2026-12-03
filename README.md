@@ -25,6 +25,12 @@ NAAC / NBA / NIRF / ISO accreditation workspace for colleges. A ClassCoach produ
 
 Checklists and crosswalk live in `framework.js`. Edit that file when NAAC, NBA, NIRF or ISO change a rule.
 
+### Principal view (v0.4)
+
+- **Overall dashboard** (`/app/overview`): readiness and verdict for NAAC, NBA, NIRF and ISO; evidence this month vs last; approved and pending items; AI reports approved; the weakest sections across all frameworks; department participation (faculty sending vs registered); most active faculty; faculty who have sent nothing yet; NBA PO attainment by programme; NIRF key ratios
+- **Team logins** (`/app/team`, IQAC only): add a principal (view only) or another IQAC user (full access) with a temporary password
+- **Principal = view only**: sees the overview, every framework, AI reports and the export; cannot upload, approve, change tags, register faculty or write reports (blocked on the server, 403)
+
 ### Owner admin dashboard (v0.3)
 
 `/admin` — for the IQAC One owner, not colleges. Log in at `/admin/login` with `ADMIN_KEY` (Railway variable, 16+ characters; admin is off without it).

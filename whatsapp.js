@@ -45,7 +45,7 @@ async function intake({ phone, text, buffer, mime, filename }) {
   const fac = findFaculty(phone);
   if (!fac) return 'This number is not registered with IQAC One. Ask your IQAC coordinator to add you.';
   if (!buffer && !(text && text.trim().length > 3)) return 'Send a photo or PDF of your certificate, report or event, with a one-line caption.';
-  const r = await saveEvidence(fac.college_id, { buffer, mime, originalName: filename, text, source: 'whatsapp', submittedBy: `${fac.name} (${fac.dept || 'faculty'})`, itemKey: null });
+  const r = await saveEvidence(fac.college_id, { buffer, mime, originalName: filename, text, source: 'whatsapp', submittedBy: `${fac.name} (${fac.dept || 'faculty'})`, itemKey: null, dept: fac.dept || null });
   return replyFor(r);
 }
 

@@ -11,6 +11,7 @@ const whatsapp = require('./whatsapp');
 const reports = require('./reports');
 const nba = require('./nba');
 const nirf = require('./nirf');
+const overview = require('./overview');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -35,11 +36,21 @@ function auth(req, res, next) {
   req.college = db.prepare('SELECT * FROM colleges WHERE id = ?').get(u.college_id);
   next();
 }
+const canEdit = (u) => !!u && u.role !== 'principal';
+// Principals are view-only: block every change, and send them away from IQAC-only pages
+app.use('/app', (req, res, next) => {
+  const u = currentUser(req);
+  if (!u || canEdit(u)) return next();
+  if (req.method !== 'GET') return res.status(403).send(v.layout('View only', '<h1>View-only login</h1><p>Principal logins can see everything but cannot make changes. Ask your IQAC coordinator.</p><p><a href="/app/overview">Back to overview</a></p>', u));
+  if (/^\/(review|upload|faculty|team)(\/|$)/.test(req.path)) return res.redirect('/app/overview');
+  next();
+});
+const landing = (u) => (u.role === 'principal' ? '/app/overview' : '/app');
 const withLabel = (e) => ({ ...e, itemLabel: e.item_key ? where(e.item_key) : null });
 
 // ---------- public ----------
 app.get('/health', (req, res) => res.json({ ok: true }));
-app.get('/', (req, res) => currentUser(req) ? res.redirect('/app') : page(res, 'NAAC readiness, automated', v.home()));
+app.get('/', (req, res) => currentUser(req) ? res.redirect(landing(currentUser(req))) : page(res, 'NAAC readiness, automated', v.home()));
 app.get('/check', (req, res) => page(res, 'Free readiness check', v.checkForm(), currentUser(req)));
 app.post('/check', (req, res) => {
   const r = core.scoreCheck(req.body);
@@ -65,7 +76,7 @@ app.post('/login', (req, res) => {
   const u = db.prepare('SELECT * FROM users WHERE email = ?').get(String(req.body.email || '').trim().toLowerCase());
   if (!u || !core.checkPassword(String(req.body.password || ''), u.pass_hash)) return page(res, 'Log in', v.authForm('login', 'Wrong email or password.'));
   req.session.uid = u.id;
-  res.redirect('/app');
+  res.redirect(landing(u));
 });
 app.post('/logout', (req, res) => { req.session = null; res.redirect('/'); });
 
@@ -78,7 +89,7 @@ const extraPanel = { nba: () => v.nbaPanel(), nirf: () => v.nirfPanel() };
 function showDashboard(req, res, fwId) {
   const r = core.readiness(req.college.id, fwId);
   const extra = extraPanel[fwId] ? extraPanel[fwId](req) : '';
-  page(res, `${FRAMEWORKS[fwId].short} dashboard`, v.dashboard(req.college, r, pendingCount(req.college.id), summaryOf(req.college.id), extra), req.user);
+  page(res, `${FRAMEWORKS[fwId].short} dashboard`, v.dashboard(req.college, r, pendingCount(req.college.id), summaryOf(req.college.id), extra, canEdit(req.user)), req.user);
 }
 function showSection(req, res, fwId, no) {
   const r = core.readiness(req.college.id, fwId);
@@ -86,7 +97,7 @@ function showSection(req, res, fwId, no) {
   if (!a) return res.redirect(v.fwHome(fwId));
   const byItem = core.evidenceForSection(req.college.id, fwId, no);
   for (const k of Object.keys(byItem)) byItem[k] = byItem[k].map(withLabel);
-  page(res, a.name, v.attrPage(a, byItem, fwId), req.user);
+  page(res, a.name, v.attrPage(a, byItem, fwId, canEdit(req.user)), req.user);
 }
 app.get('/app', auth, (req, res) => showDashboard(req, res, 'naac'));
 app.get('/app/attr/:no', auth, (req, res) => showSection(req, res, 'naac', Number(req.params.no)));
@@ -157,6 +168,29 @@ app.get('/app/export.csv', auth, (req, res) => {
   res.type('text/csv').attachment('iqac-one-evidence-index.csv').send(lines.join('\n'));
 });
 
+// ---------- Overall view (principal's landing page) ----------
+app.get('/app/overview', auth, (req, res) => page(res, 'Overall status', overview.page(req.college, overview.data(req.college.id)), req.user));
+
+// ---------- Team logins (IQAC adds the principal) ----------
+app.get('/app/team', auth, (req, res) => {
+  const users = db.prepare('SELECT id, name, email, role FROM users WHERE college_id = ? ORDER BY id').all(req.college.id);
+  const msgs = { added: { ok: true, text: 'Login added. Share the email and password with them.' }, removed: { ok: true, text: 'Login removed.' },
+    taken: { ok: false, text: 'That email already has a login.' }, invalid: { ok: false, text: 'Enter a name, an email and a password of 8+ characters.' } };
+  page(res, 'Team', v.teamPage(users, req.user, msgs[req.query.m]), req.user);
+});
+app.post('/app/team', auth, (req, res) => {
+  const mail = String(req.body.email || '').trim().toLowerCase();
+  const role = req.body.role === 'iqac' ? 'iqac' : 'principal';
+  if (!req.body.name || !/^[^@\s]+@[^@\s]+$/.test(mail) || String(req.body.password || '').length < 8) return res.redirect('/app/team?m=invalid');
+  if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(mail)) return res.redirect('/app/team?m=taken');
+  db.prepare('INSERT INTO users (college_id, name, email, pass_hash, role) VALUES (?,?,?,?,?)').run(req.college.id, String(req.body.name).slice(0, 100), mail, core.hashPassword(req.body.password), role);
+  res.redirect('/app/team?m=added');
+});
+app.post('/app/team/:id/delete', auth, (req, res) => {
+  if (Number(req.params.id) !== req.user.id) db.prepare('DELETE FROM users WHERE id = ? AND college_id = ?').run(Number(req.params.id), req.college.id);
+  res.redirect('/app/team?m=removed');
+});
+
 // ---------- NBA: courses and CO-PO attainment ----------
 const ownCourse = (req) => db.prepare('SELECT * FROM nba_courses WHERE id = ? AND college_id = ?').get(Number(req.params.id), req.college.id);
 app.get('/app/nba/courses', auth, (req, res) => {
@@ -220,7 +254,7 @@ app.post('/app/nirf/data', auth, (req, res) => {
 // ---------- AI report writer ----------
 app.get('/app/reports', auth, (req, res) => {
   const list = db.prepare('SELECT id, title, status, model, created_at FROM reports WHERE college_id = ? ORDER BY id DESC LIMIT 100').all(req.college.id);
-  page(res, 'AI reports', v.reportsPage(list, reports.KINDS, reports.aiEnabled()), req.user);
+  page(res, 'AI reports', v.reportsPage(list, reports.KINDS, reports.aiEnabled(), canEdit(req.user)), req.user);
 });
 app.post('/app/reports', auth, async (req, res, next) => {
   try {
@@ -235,7 +269,7 @@ const ownReport = (req) => db.prepare('SELECT * FROM reports WHERE id = ? AND co
 app.get('/app/reports/:id', auth, (req, res) => {
   const r = ownReport(req);
   if (!r) return res.redirect('/app/reports');
-  page(res, r.title, v.reportPage(r), req.user);
+  page(res, r.title, v.reportPage(r, canEdit(req.user)), req.user);
 });
 app.post('/app/reports/:id', auth, (req, res) => {
   const r = ownReport(req);

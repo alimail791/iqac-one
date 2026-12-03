@@ -167,6 +167,42 @@ const app = require('../server');
   r = await req('/app/reports', form({ kind: 'section', section: 'nirf:1' }));
   assert.match(await (await req(r.headers.get('location'))).text(), /Student : faculty ratio: 1 : 15/); ok('NIRF draft uses data sheet');
 
+  // ---------- Principal: view-only overall dashboard ----------
+  cookie = myCookie;
+  const ovIqac = await (await req('/app/overview')).text();
+  assert.match(ovIqac, /Overall accreditation status/);
+  assert.match(ovIqac, /NAAC<\/b><span class="tag/); assert.match(ovIqac, /NBA<\/b>/); assert.match(ovIqac, /ISO<\/b>/);
+  assert.match(ovIqac, /CSE<\/td><td>1 \/ 1<\/td>/); ok('overview: frameworks + department participation');
+  assert.match(ovIqac, /B\.E\. CSE<div[^>]*>1 course calculated/); ok('overview: NBA PO attainment');
+  assert.match(ovIqac, /Student : faculty ratio/); ok('overview: NIRF ratios');
+  r = await req('/app/team', form({ name: 'Dr Principal', email: 'principal@example.com', password: 'principal123', role: 'principal' }));
+  assert.equal(r.headers.get('location'), '/app/team?m=added');
+  assert.equal((await req('/app/team', form({ name: 'X', email: 'principal@example.com', password: 'principal123', role: 'principal' }))).headers.get('location'), '/app/team?m=taken'); ok('IQAC adds principal login');
+  const myId = (await (await req('/app/team')).text()).match(/you<\/span>/) ? true : false;
+  assert.ok(myId); ok('cannot remove own login (no button)');
+  cookie = '';
+  r = await req('/login', form({ email: 'principal@example.com', password: 'principal123' }));
+  assert.equal(r.headers.get('location'), '/app/overview'); ok('principal lands on overview');
+  const pv = await (await req('/app/overview')).text();
+  assert.match(pv, /Overall accreditation status/); assert.doesNotMatch(pv, /href="\/app\/faculty"/); ok('principal menu has no edit pages');
+  const pNba = await (await req('/app/f/nba')).text();
+  assert.match(pNba, /NBA programme accreditation readiness/); assert.doesNotMatch(pNba, /Upload evidence/); ok('principal views NBA read-only');
+  assert.doesNotMatch(await (await req('/app/attr/2')).text(), /Change item/); ok('no Change item for principal');
+  assert.equal((await req('/app/review')).headers.get('location'), '/app/overview'); ok('principal kept out of review queue');
+  const blocked = await req('/app/faculty', form({ name: 'Hack', phone: '9111111111' }));
+  assert.equal(blocked.status, 403); ok('principal cannot change data (403)');
+  const pRep = await (await req('/app/reports')).text();
+  assert.doesNotMatch(pRep, /Write draft/); assert.match(pRep, /NAAC AQAR|narrative/); ok('principal reads reports, cannot write');
+  const pRepId = pRep.match(/\/app\/reports\/(\d+)/)[1];
+  assert.doesNotMatch(await (await req(`/app/reports/${pRepId}`)).text(), /<textarea/); ok('report shown read-only');
+  assert.equal((await req('/app/export.csv')).status, 200); ok('principal can export');
+  cookie = myCookie;
+  const pid = (await (await req('/app/team')).text()).match(/\/app\/team\/(\d+)\/delete/)[1];
+  await req(`/app/team/${pid}/delete`, { method: 'POST' });
+  cookie = '';
+  assert.equal((await req('/login', form({ email: 'principal@example.com', password: 'principal123' }))).status, 200); ok('removed principal cannot log in');
+  cookie = myCookie;
+
   // ---------- Owner admin dashboard ----------
   const collegeCookie = cookie;
   assert.equal((await req('/admin')).headers.get('location'), '/admin/login'); ok('admin needs login (college session is not admin)');
