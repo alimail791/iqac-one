@@ -1,6 +1,7 @@
 // AI tagging: decide which NAAC checklist item a file or message belongs to.
 // Uses Claude Haiku when ANTHROPIC_API_KEY is set, otherwise a keyword fallback.
 const { FRAMEWORKS, ITEM_INDEX } = require('./framework');
+const aiStatus = require('./aiStatus');
 
 const MODEL = process.env.AI_TAG_MODEL || 'claude-haiku-5-5';
 let client = null;
@@ -101,12 +102,14 @@ Message / caption / filename: ${hint || '(none)'}
 Reply with JSON only: {"item_key": "<key or null>", "title": "<short title, max 80 chars, e.g. 'FDP on AI in Teaching - Dr. R. Kumar - Mar 2026'>", "note": "<one short reason>"}` });
   try {
     const res = await client.messages.create({ model: MODEL, max_tokens: 300, messages: [{ role: 'user', content }] });
+    aiStatus.ok();
     const raw = res.content.map(c => c.text || '').join('');
     const json = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
     const key = ITEM_INDEX[json.item_key] ? json.item_key : null;
     return { item_key: key, title: json.title ? String(json.title).slice(0, 120) : null, note: String(json.note || '').slice(0, 200), ai: true };
   } catch (err) {
     console.error('AI tagging failed, using keywords:', err.message);
+    if (err.status) aiStatus.fail(err);
     return { ...keywordTag(hint), ai: false };
   }
 }

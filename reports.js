@@ -5,6 +5,7 @@ const { FRAMEWORKS } = require('./framework');
 const { readiness, evidenceForSection } = require('./core');
 const nba = require('./nba');
 const nirf = require('./nirf');
+const aiStatus = require('./aiStatus');
 
 const MODEL = process.env.AI_WRITE_MODEL || 'claude-sonnet-5-5';
 let client = null;
@@ -79,6 +80,22 @@ async function generate(college, kind, sectionRef) {
   const f = facts(college.id, fwId, sectionNo);
   const title = kind === 'section' ? `${fw.short} ${fw.unit} ${sec.no}. ${sec.name} — narrative` : kind === 'aqar' ? 'NAAC AQAR summary' : `${fw.short} gap report and 90-day plan`;
   let content, model = null;
+  const tryAi = async (prompt) => {
+    try {
+      const res = await client.messages.create({ model: MODEL, max_tokens: 4000, messages: [{ role: 'user', content: prompt }] });
+      aiStatus.ok();
+      return { text: res.content.map(c => c.text || '').join('').trim() };
+    } catch (err) {
+      // Never crash the page: give the outline and say why AI was skipped
+      console.error('AI report failed:', err.status || '', err.message);
+      aiStatus.fail(err);
+      const why = err.status === 401 ? 'the Anthropic API key was rejected; update ANTHROPIC_API_KEY in Railway'
+        : err.status === 429 || err.status === 529 ? 'Claude is busy or the usage limit was reached; try again in a few minutes'
+        : err.status === 400 && /credit/i.test(err.message) ? 'the Anthropic account is out of credit'
+        : 'Claude could not be reached; try again shortly';
+      return { failed: why };
+    }
+  };
   if (!client) content = outline(title, college, f);
   else {
     const prompt = `You draft accreditation documents for "${college.name}"${college.city ? ', ' + college.city : ''} (${college.kind || 'college'}), India.
@@ -92,9 +109,9 @@ STRICT RULES
 
 FACTS (JSON):
 ${JSON.stringify(f)}`;
-    const res = await client.messages.create({ model: MODEL, max_tokens: 4000, messages: [{ role: 'user', content: prompt }] });
-    content = res.content.map(c => c.text || '').join('').trim();
-    model = MODEL;
+    const out = await tryAi(prompt);
+    if (out.text) { content = out.text; model = MODEL; }
+    else content = outline(title, college, f).replace('AI writing is off (no ANTHROPIC_API_KEY).', `AI writing failed: ${out.failed}.`);
   }
   const r = db.prepare('INSERT INTO reports (college_id, kind, attribute_no, title, content, model) VALUES (?,?,?,?,?,?)')
     .run(college.id, `${kind}:${fwId}`, sectionNo, title, content, model);

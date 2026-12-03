@@ -5,6 +5,7 @@ const { db } = require('./db');
 const { FRAMEWORKS } = require('./framework');
 const { readiness } = require('./core');
 const { esc } = require('./views');
+const aiStatus = require('./aiStatus');
 
 // v0.3: lead follow-up and college plan fields
 const cols = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name);
@@ -66,7 +67,11 @@ function overview() {
   const expiring = db.prepare("SELECT id, name, plan, plan_until FROM colleges WHERE plan_until IS NOT NULL AND plan_until != '' AND plan_until <= date('now','+30 days') ORDER BY plan_until").all();
   const recent = db.prepare(`SELECT e.title, e.source, e.created_at, c.name college FROM evidence e JOIN colleges c ON c.id = e.college_id ORDER BY e.id DESC LIMIT 12`).all();
   const tile = (label, value, sub) => `<div class="card"><div class="muted small">${label}</div><div style="font-size:30px;font-weight:700">${value}</div>${sub ? `<div class="muted small">${sub}</div>` : ''}</div>`;
-  return `<h1>Overview</h1>
+  const ai = aiStatus.get();
+  const aiBanner = !ai.configured ? '<div class="card verdict"><b>AI is off</b><span>Set ANTHROPIC_API_KEY in Railway. Tagging uses keywords and reports give outlines until then.</span></div>'
+    : !ai.healthy ? `<div class="card verdict" style="background:#FDE8E8;border-color:#F5B5B5"><b>AI is failing</b><span>${esc(ai.lastError)} · ${esc(ai.lastErrorAt)}. Check ANTHROPIC_API_KEY and Anthropic credit.</span></div>`
+    : `<div class="card verdict ok"><b>AI working</b><span>Last success ${esc(ai.lastOk || 'not yet used since restart')}</span></div>`;
+  return `<h1>Overview</h1>${aiBanner}
 <div class="grid3">
 ${tile('Colleges', k.colleges, `${k.paying} on a paid plan`)}
 ${tile('Readiness-check leads', k.leads, `${k.leads7} in the last 7 days · <a href="/admin/leads?status=new">${k.newLeads} not contacted</a>`)}
