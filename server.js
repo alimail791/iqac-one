@@ -291,4 +291,5 @@ app.use((err, req, res, next) => {
 
 const PORT = process.env.PORT || 3000;
 if (require.main === module) app.listen(PORT, () => console.log(`IQAC One on :${PORT} (AI tagging: ${process.env.ANTHROPIC_API_KEY ? 'Claude' : 'keywords'})`));
+if (require.main === module) { try { require('./crm').start(); } catch (e) { console.error('CRM sync start failed:', e.message); } }
 module.exports = app;
