@@ -29,7 +29,14 @@ const home = () => `
 <div class="card"><h3>1. Capture</h3><p>WhatsApp, upload or forward. Photos, PDFs and captions all work.</p></div>
 <div class="card"><h3>2. Auto-file</h3><p>AI reads each file and tags it to the NAAC checklist. IQAC approves in one tap.</p></div>
 <div class="card"><h3>3. Track</h3><p>Readiness for every attribute, missing documents and a submission index you can export.</p></div>
-</section>`;
+</section>
+<section id="pricing"><h2>Pricing</h2>
+<div class="grid3">
+<div class="card"><h3>Starter</h3><p><b>₹49,999 a year</b></p><p>Colleges with up to 1,000 students. NAAC, NBA, NIRF and ISO tracking, WhatsApp capture and AI filing for all faculty.</p></div>
+<div class="card"><h3>Pro</h3><p><b>₹99,999 a year</b></p><p>Colleges with more than 1,000 students, or several departments running NBA.</p></div>
+<div class="card"><h3>Institution</h3><p><b>Included in CampusOne Smart Campus</b></p><p>IQAC One comes with CampusOne's Smart Campus plan, together with placements, Senda and VasulBook.</p></div>
+</div>
+<p>Add-on: NAAC SSR writing help, <b>₹25,000</b> one-time per cycle. Start with the free readiness check, then a 30-day pilot before you pay for the year. <a href="/check">Take the free check</a></p></section>`;
 
 function checkForm() {
   const qs = QUESTIONS.map((q, i) => {
